@@ -1,0 +1,112 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pinora}
+      POSTGRES_USER: ${POSTGRES_USER:-pinora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pinora_local_change_me}
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data", "./infra/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pinora}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    ports: ["9200:9200"]
+    volumes: ["esdata:/usr/share/elasticsearch/data"]
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+    ports: ["9000:9000", "9001:9001"]
+    volumes: ["miniodata:/data"]
+
+  auth-service:
+    build:
+      context: ./backend
+      dockerfile: ./auth-service/Dockerfile
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-pinora}
+      DB_USER: ${POSTGRES_USER:-pinora}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-pinora_local_change_me}
+      JWT_SECRET: ${JWT_SECRET}
+      REDIS_HOST: redis
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    ports: ["8081:8081"]
+
+  pin-service:
+    build:
+      context: ./backend
+      dockerfile: ./pin-service/Dockerfile
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-pinora}
+      DB_USER: ${POSTGRES_USER:-pinora}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-pinora_local_change_me}
+      REDIS_HOST: redis
+      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:-http://elasticsearch:9200}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      elasticsearch: { condition: service_started }
+    ports: ["8082:8082"]
+
+  social-service:
+    build:
+      context: ./backend
+      dockerfile: ./social-service/Dockerfile
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-pinora}
+      DB_USER: ${POSTGRES_USER:-pinora}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-pinora_local_change_me}
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["8083:8083"]
+
+  api-gateway:
+    build:\n      context: ./backend\n      dockerfile: ./api-gateway/Dockerfile
+    environment:
+      AUTH_URL: http://auth-service:8081
+      PIN_URL: http://pin-service:8082
+      SOCIAL_URL: http://social-service:8083
+    depends_on: [auth-service, pin-service, social-service]
+    ports: ["8080:8080"]
+
+  ai-service:
+    build: ./ai-service
+    environment:
+      CLIP_MODEL: ${CLIP_MODEL:-ViT-B-32}
+      CLIP_PRETRAINED: ${CLIP_PRETRAINED:-laion2b_s34b_b79k}
+    ports: ["8090:8090"]
+
+  frontend:
+    build: ./frontend
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8080}
+    depends_on: [api-gateway]
+    ports: ["5173:5173"]
+
+volumes:
+  pgdata:
+  esdata:
+  miniodata:
