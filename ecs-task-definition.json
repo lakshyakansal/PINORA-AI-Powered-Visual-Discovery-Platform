@@ -1,0 +1,19 @@
+{
+  "family": "pinora-api",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": ["FARGATE"],
+  "cpu": "1024",
+  "memory": "2048",
+  "executionRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::<ACCOUNT_ID>:role/pinoraTaskRole",
+  "containerDefinitions": [
+    {
+      "name": "api-gateway",
+      "image": "<ACCOUNT_ID>.dkr.ecr.<REGION>.amazonaws.com/pinora-gateway:latest",
+      "portMappings": [{"containerPort":8080,"protocol":"tcp"}],
+      "essential": true,
+      "environment": [{"name":"AUTH_URL","value":"http://auth.internal:8081"},{"name":"PIN_URL","value":"http://pins.internal:8082"},{"name":"SOCIAL_URL","value":"http://social.internal:8083"}],
+      "logConfiguration":{"logDriver":"awslogs","options":{"awslogs-group":"/ecs/pinora","awslogs-region":"<REGION>","awslogs-stream-prefix":"gateway"}}
+    }
+  ]
+}
