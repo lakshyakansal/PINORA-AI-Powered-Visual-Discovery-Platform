@@ -1,0 +1,22 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      routes:
+        - id: auth
+          uri: ${AUTH_URL:http://localhost:8081}
+          predicates: [Path=/api/auth/**]
+        - id: pins
+          uri: ${PIN_URL:http://localhost:8082}
+          predicates: [Path=/api/pins/**]
+        - id: social
+          uri: ${SOCIAL_URL:http://localhost:8083}
+          predicates: [Path=/api/boards/**,/api/pins/*/like,/api/pins/*/comments]
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
